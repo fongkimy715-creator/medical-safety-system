@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clinical Decision Support Dashboard</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f6f9; padding: 40px; color: #333; }
+        .container { max-width: 600px; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); margin: 0 auto; }
+        h2 { color: #1e293b; margin-top: 0; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; }
+        label { font-weight: 600; display: block; margin: 15px 0 5px; color: #475569; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 16px; }
+        button { background: #2563eb; color: white; border: none; width: 100%; padding: 12px; margin-top: 20px; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+        button:hover { background: #1d4ed8; }
+        .result-box { margin-top: 25px; padding: 15px; border-radius: 8px; display: none; font-weight: 500; }
+        .safe { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+        .flagged { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>EHR Medication Safety Verifier</h2>
+    
+    <label for="patientId">Patient ID:</label>
+    <input type="text" id="patientId" value="JACK-002" placeholder="e.g. JACK-002">
+
+    <label for="med1">Medication 1:</label>
+    <input type="text" id="med1" value="Sildenafil" placeholder="e.g. Sildenafil">
+
+    <label for="med2">Medication 2:</label>
+    <input type="text" id="med2" value="Nitroglycerin" placeholder="e.g. Nitroglycerin">
+
+    <button onclick="verifyPrescription()">Run Safety Screening</button>
+
+    <div id="result" class="result-box"></div>
+</div>
+
+<script>
+    async function verifyPrescription() {
+        const patientId = document.getElementById('patientId').value;
+        const med1 = document.getElementById('med1').value;
+        const med2 = document.getElementById('med2').value;
+        const resultBox = document.getElementById('result');
+
+        resultBox.style.display = "block";
+        resultBox.className = "result-box";
+        resultBox.innerHTML = "Querying RxNorm & Checking interaction rules...";
+
+        // Build the industry-standard HL7 FHIR Bundle payload
+        const fhirBundle = {
+            "resourceType": "Bundle",
+            "type": "collection",
+            "entry": [
+                {
+                    "resource": {
+                        "resourceType": "MedicationRequest",
+                        "subject": { "reference": `Patient/${patientId}` },
+                        "medicationCodeableConcept": { "coding": [{ "display": med1 }] }
+                    }
+                },
+                {
+                    "resource": {
+                        "resourceType": "MedicationRequest",
+                        "subject": { "reference": `Patient/${patientId}` },
+                        "medicationCodeableConcept": { "coding": [{ "display": med2 }] }
+                    }
+                }
+            ]
+        };
+
+        try {
+            // Replace this URL with your local server or hosted backend URL later if needed
+            const response = await fetch('http://127.0.0.1:8000/fhir/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(fhirBundle)
+            });
+
+            const data = await response.json();
+            const issue = data.issue[0];
+
+            if (issue.severity === "error") {
+                resultBox.classList.add('flagged');
+                resultBox.innerHTML = `⚠️ <strong>FLAGGED:</strong> ${issue.diagnostics}`;
+            } else {
+                resultBox.classList.add('safe');
+                resultBox.innerHTML = `✅ <strong>SUCCESS:</strong> No drug-drug interactions found via RxNorm.`;
+            }
+        } catch (error) {
+            resultBox.classList.add('flagged');
+            resultBox.innerHTML = "Error connecting to safety server. Make sure your local FastAPI app is running!";
+        }
+    }
+</script>
+
+</body>
+</html>

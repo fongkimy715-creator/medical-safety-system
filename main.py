@@ -1,22 +1,32 @@
 # main.py
 from fastapi import FastAPI
-from pydantic import BaseModel, Field
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 from safety_engine import check_prescription
 
 app = FastAPI(title="FHIR Clinical Decision Support Engine")
+
+# --- ULTRA-PERMISSIVE CORS FOR LOCAL FILE TESTING ---
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],            # Allows local HTML files to talk to the backend
+    allow_credentials=False,        # Required to be False when using broad wildcards with file://
+    allow_methods=["*"],            # Allows POST, OPTIONS, GET, etc.
+    allow_headers=["*"],            # Allows Content-Type, etc.
+)
 
 # --- FHIR COMPLIANT MODELS ---
 
 class Coding(BaseModel):
     system: str = "http://www.nlm.nih.gov/research/mesh/rxnorm"
-    code: str  # The RxCUI or drug name identifier
-    display: str
+    code: str = ""  # The RxCUI identifier (default to empty string if not provided)
+    display: str    # The drug name string (e.g., "Sildenafil")
 
 class MedicationCodeableConcept(BaseModel):
     coding: list[Coding]
 
 class Subject(BaseModel):
-    reference: str  # e.g., "Patient/JACK-002"
+    reference: str  # e.g., "Patient/JACK-006"
 
 class MedicationRequest(BaseModel):
     resourceType: str = "MedicationRequest"
@@ -28,7 +38,6 @@ class MedicationRequest(BaseModel):
 class FHIRPrescriptionBundle(BaseModel):
     resourceType: str = "Bundle"
     type: str = "collection"
-    # A doctor can order multiple prescription resources at once
     entry: list[dict] 
 
 @app.post("/fhir/verify")
@@ -40,7 +49,7 @@ async def verify_fhir_prescription(bundle: FHIRPrescriptionBundle):
     for item in bundle.entry:
         resource = item.get("resource", {})
         if resource.get("resourceType") == "MedicationRequest":
-            # Extract patient ID from subject reference (e.g. "Patient/JACK-002")
+            # Extract patient ID from subject reference (e.g. "Patient/JACK-006")
             patient_id = resource.get("subject", {}).get("reference", "Unknown").split("/")[-1]
             
             # Extract drug display name
